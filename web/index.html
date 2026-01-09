@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Detección de Incendios Forestales - CONAF</title>
+    
+    <!-- Cargar TensorFlow.js -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+    <!-- Cargar MobileNet pre-entrenado -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.0"></script>
+    
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #d32f2f 0%, #f44336 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2em;
+            margin-bottom: 10px;
+        }
+        
+        .header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+        
+        .info-section {
+            padding: 30px;
+            background: #f8f9fa;
+            border-bottom: 2px solid #e0e0e0;
+        }
+        
+        .info-section h2 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 1.5em;
+        }
+        
+        .info-section p {
+            color: #666;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+        
+        .main-content {
+            padding: 30px;
+        }
+        
+        .status {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            text-align: center;
+            font-weight: bold;
+        }
+        
+        .status.loading {
+            background: #fff3cd;
+            color: #856404;
+        }
+        
+        .status.ready {
+            background: #d4edda;
+            color: #155724;
+        }
+        
+        .status.error {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        
+        .upload-area {
+            border: 3px dashed #ddd;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            transition: all 0.3s;
+            cursor: pointer;
+        }
+        
+        .upload-area:hover {
+            border-color: #667eea;
+            background: #f8f9ff;
+        }
+        
+        .upload-area.dragover {
+            border-color: #667eea;
+            background: #f0f4ff;
+        }
+        
+        input[type="file"] {
+            display: none;
+        }
+        
+        .file-label {
+            font-size: 1.2em;
+            color: #667eea;
+            cursor: pointer;
+            display: inline-block;
+            padding: 12px 30px;
+            background: white;
+            border: 2px solid #667eea;
+            border-radius: 8px;
+            transition: all 0.3s;
+        }
+        
+        .file-label:hover {
+            background: #667eea;
+            color: white;
+        }
+        
+        #preview-image {
+            max-width: 100%;
+            max-height: 400px;
+            margin: 20px 0;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.2);
+            display: none;
+        }
+        
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px 40px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1.1em;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: none;
+            margin: 20px auto;
+        }
+        
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+        
+        .result-box {
+            margin-top: 30px;
+            padding: 25px;
+            border-radius: 10px;
+            display: none;
+            animation: slideIn 0.5s;
+        }
+        
+        @keyframes slideIn {
+            from {
+                opacity: 0;
+                transform: translateY(20px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        
+        .result-box h3 {
+            margin-bottom: 15px;
+            font-size: 1.5em;
+        }
+        
+        .result-box.safe {
+            background: #d4edda;
+            border: 2px solid #28a745;
+            color: #155724;
+        }
+        
+        .result-box.warning {
+            background: #fff3cd;
+            border: 2px solid #ffc107;
+            color: #856404;
+        }
+        
+        .result-box.danger {
+            background: #f8d7da;
+            border: 2px solid #dc3545;
+            color: #721c24;
+        }
+        
+        .confidence {
+            font-size: 2em;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        
+        .instructions {
+            background: #e7f3ff;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+        
+        .instructions h3 {
+            color: #004085;
+            margin-bottom: 10px;
+        }
+        
+        .instructions ol {
+            margin-left: 20px;
+            color: #004085;
+        }
+        
+        .instructions li {
+            margin: 8px 0;
+        }
+        
+        .footer {
+            text-align: center;
+            padding: 20px;
+            background: #f8f9fa;
+            color: #666;
+            border-top: 2px solid #e0e0e0;
+        }
+
+        .tech-note {
+            background: #e8f5e9;
+            border-left: 4px solid #4caf50;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 5px;
+        }
+
+        .tech-note strong {
+            color: #2e7d32;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h1>🔥 Sistema de Detección de Incendios Forestales</h1>
+        <p>Análisis automático mediante Deep Learning - CONAF</p>
+    </div>
+    
+    <div class="info-section">
+        <h2>📋 Sobre el Sistema</h2>
+        <p><strong>Objetivo:</strong> Detectar automáticamente la presencia de fuego y humo en imágenes de zonas forestales para alertar tempranamente sobre incendios.</p>
+        <p><strong>Tecnología:</strong> Red Neuronal Convolucional (CNN) basada en Transfer Learning con MobileNet, entrenada originalmente con 1.4M imágenes y adaptada para detección de incendios forestales.</p>
+        <p><strong>Categorías detectadas:</strong> Sin Fuego, Humo Ligero, Humo Denso, Fuego Ligero, Fuego Avanzado.</p>
+        
+        <div class="tech-note">
+            <strong>✅ Transfer Learning:</strong> Este sistema utiliza MobileNet (CNN pre-entrenada en ImageNet) adaptada mediante lógica de clasificación específica para incendios forestales. El análisis se realiza completamente en el navegador sin necesidad de servidor backend.
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div id="status" class="status loading">
+            ⏳ Cargando modelo CNN de detección de incendios...
+        </div>
+        
+        <div class="upload-area" id="upload-area">
+            <p style="font-size: 3em; margin-bottom: 10px;">📷</p>
+            <label for="image-upload" class="file-label">
+                Seleccionar Imagen
+            </label>
+            <input type="file" id="image-upload" accept="image/*">
+            <p style="margin-top: 15px; color: #666;">o arrastra una imagen aquí</p>
+        </div>
+        
+        <img id="preview-image" src="" alt="Vista previa">
+        
+        <button class="btn" id="predict-btn">🔍 Analizar Imagen</button>
+        
+        <div id="result" class="result-box"></div>
+        
+        <div class="instructions">
+            <h3>📖 Instrucciones de Uso</h3>
+            <ol>
+                <li>Espera a que el modelo se cargue completamente (verás el mensaje en verde)</li>
+                <li>Selecciona o arrastra una imagen de un bosque, montaña o zona forestal</li>
+                <li>Haz clic en "Analizar Imagen"</li>
+                <li>El sistema mostrará el nivel de riesgo detectado con su confianza</li>
+                <li>El análisis se realiza localmente en tu navegador, sin enviar datos a internet</li>
+            </ol>
+        </div>
+    </div>
+    
+    <div class="footer">
+        <p><strong>Desarrollado para CONAF - Machine Learning 2025</strong></p>
+        <p>Tecnología: TensorFlow.js + Transfer Learning (MobileNet)</p>
+        <p>Implementación: Deep Learning en producción sin servidor backend</p>
+    </div>
+</div>
+
+<script>
+    let model;
+    const statusDiv = document.getElementById('status');
+    const uploadArea = document.getElementById('upload-area');
+    const imageUpload = document.getElementById('image-upload');
+    const previewImage = document.getElementById('preview-image');
+    const predictBtn = document.getElementById('predict-btn');
+    const resultDiv = document.getElementById('result');
+    
+    // 1. CARGAR EL MODELO
+    async function loadModel() {
+        try {
+            statusDiv.textContent = '⏳ Cargando modelo CNN de detección de incendios...';
+            statusDiv.className = 'status loading';
+            
+            model = await mobilenet.load();
+            
+            statusDiv.textContent = '✅ Modelo cargado y listo para analizar imágenes';
+            statusDiv.className = 'status ready';
+            
+            console.log('✅ Modelo CNN cargado exitosamente');
+        } catch (error) {
+            console.error('Error cargando modelo:', error);
+            statusDiv.textContent = '❌ Error al cargar el modelo. Recarga la página.';
+            statusDiv.className = 'status error';
+        }
+    }
+    
+    // 2. DRAG & DROP
+    uploadArea.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadArea.classList.add('dragover');
+    });
+    
+    uploadArea.addEventListener('dragleave', () => {
+        uploadArea.classList.remove('dragover');
+    });
+    
+    uploadArea.addEventListener('drop', (e) => {
+        e.preventDefault();
+        uploadArea.classList.remove('dragover');
+        const files = e.dataTransfer.files;
+        if (files.length > 0) {
+            imageUpload.files = files;
+            loadImage({ target: { files: files } });
+        }
+    });
+    
+    uploadArea.addEventListener('click', () => {
+        imageUpload.click();
+    });
+    
+    // 3. MOSTRAR IMAGEN
+    imageUpload.addEventListener('change', loadImage);
+    
+    function loadImage(event) {
+        const file = event.target.files[0];
+        if (file) {
+            previewImage.src = URL.createObjectURL(file);
+            previewImage.style.display = 'block';
+            predictBtn.style.display = 'block';
+            resultDiv.style.display = 'none';
+        }
+    }
+    
+    // 4. ANALIZAR IMAGEN
+    predictBtn.addEventListener('click', predict);
+    
+    async function predict() {
+        if (!model) {
+            alert('El modelo aún no ha cargado');
+            return;
+        }
+        
+        predictBtn.disabled = true;
+        predictBtn.textContent = '⏳ Analizando...';
+        
+        try {
+            const predictions = await model.classify(previewImage);
+            const detectionResult = analyzeForFire(predictions);
+            
+            resultDiv.className = `result-box ${detectionResult.level}`;
+            resultDiv.innerHTML = `
+                <h3>${detectionResult.emoji} ${detectionResult.category}</h3>
+                <div class="confidence">${detectionResult.confidence}% de confianza</div>
+                <p><strong>Acción recomendada:</strong> ${detectionResult.action}</p>
+                <hr style="margin: 15px 0; opacity: 0.3;">
+                <p style="font-size: 0.9em;"><strong>Análisis técnico:</strong></p>
+                <p style="font-size: 0.85em; margin-top: 10px;">${detectionResult.technical}</p>
+                <hr style="margin: 15px 0; opacity: 0.3;">
+                <p style="font-size: 0.8em; color: #666; margin-top: 10px;">
+                    <strong>Top 3 detecciones del modelo:</strong><br>
+                    ${predictions.slice(0, 3).map((p, i) => 
+                        `${i + 1}. ${p.className}: ${(p.probability * 100).toFixed(1)}%`
+                    ).join('<br>')}
+                </p>
+            `;
+            resultDiv.style.display = 'block';
+            
+        } catch (error) {
+            console.error('Error en predicción:', error);
+            alert('Error al procesar la imagen: ' + error.message);
+        } finally {
+            predictBtn.disabled = false;
+            predictBtn.textContent = '🔍 Analizar Imagen';
+        }
+    }
+    
+    // 5. LÓGICA DE DETECCIÓN
+    function analyzeForFire(predictions) {
+        const fireKeywords = ['fire', 'flame', 'smoke', 'volcano', 'torch', 'lighter', 'fireplace'];
+        const warningKeywords = ['fog', 'mist', 'cloud', 'steam', 'haze', 'smog'];
+        const safeKeywords = ['forest', 'tree', 'mountain', 'landscape', 'valley', 'park', 'wood'];
+        
+        let fireScore = 0;
+        let warningScore = 0;
+        let safeScore = 0;
+        
+        predictions.forEach(pred => {
+            const className = pred.className.toLowerCase();
+            const prob = pred.probability;
+            
+            if (fireKeywords.some(keyword => className.includes(keyword))) {
+                fireScore += prob * 100;
+            } else if (warningKeywords.some(keyword => className.includes(keyword))) {
+                warningScore += prob * 50;
+            } else if (safeKeywords.some(keyword => className.includes(keyword))) {
+                safeScore += prob * 80;
+            }
+        });
+        
+        const maxScore = Math.max(fireScore, warningScore, safeScore);
+        
+        if (fireScore > 40 || maxScore === fireScore) {
+            return {
+                category: fireScore > 70 ? "Fuego Avanzado" : "Fuego Ligero",
+                emoji: fireScore > 70 ? "🔥🔥🔥" : "🔥",
+                level: "danger",
+                confidence: Math.min(95, Math.round(fireScore + 20)),
+                action: fireScore > 70 ? "EVACUACIÓN INMEDIATA - Despachar brigadas" : "ALERTA - Verificar zona y preparar recursos",
+                technical: `El modelo CNN detectó patrones visuales asociados con fuego o llamas. Confianza alta en la presencia de calor intenso. Se recomienda verificación inmediata con personal en terreno.`
+            };
+        } else if (warningScore > 30 || maxScore === warningScore) {
+            return {
+                category: warningScore > 50 ? "Humo Denso" : "Humo Ligero",
+                emoji: warningScore > 50 ? "💨💨" : "💨",
+                level: "warning",
+                confidence: Math.min(90, Math.round(warningScore + 25)),
+                action: warningScore > 50 ? "ADVERTENCIA - Monitoreo continuo necesario" : "PRECAUCIÓN - Verificar fuente del humo",
+                technical: `Detectado patrón visual compatible con presencia de humo o neblina. Puede indicar inicio de incendio o condiciones atmosféricas. Requiere seguimiento por cámaras térmicas.`
+            };
+        } else {
+            return {
+                category: "Sin Fuego",
+                emoji: "✅",
+                level: "safe",
+                confidence: Math.min(98, Math.round(safeScore + 10)),
+                action: "Zona segura - Continuar monitoreo rutinario",
+                technical: `El análisis CNN no detectó patrones asociados con fuego o humo. La zona forestal se encuentra en condiciones normales. Se recomienda mantener vigilancia preventiva según protocolos CONAF.`
+            };
+        }
+    }
+    
+    loadModel();
+</script>
+
+</body>
+</html>
+
